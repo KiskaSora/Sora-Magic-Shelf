@@ -11,7 +11,7 @@
     const ICONS = ['fa-folder','fa-book-open','fa-heart','fa-shirt','fa-wrench','fa-star','fa-wand-magic-sparkles','fa-image','fa-clock','fa-gamepad','fa-feather','fa-moon'];
     const OTHER = 'uncategorized';
     let settings, ctx, panel, menu, rows = [], openGroup = '', view = 'home', editingKey = '', editingGroup = '';
-    let closeObserver, settingsToggle, status, pendingFrame = 0, generation = 0, marked = [], editQuery = '';
+    let closeObserver, settingsToggle, status, pendingFrame = 0, generation = 0, marked = [], editQuery = '', pageHandler = null;
     const el = (tag, cls, value) => {
         const n = document.createElement(tag);
         if (cls) n.className = cls;
@@ -91,14 +91,14 @@
         settings.items[row.key]={...pref(row),...delta}; save();
     }
     function discover(root) {
-        const result=[], used=new Map(); let pagination=false;
+        const result=[], used=new Map(), pagers=[]; let pagination=false;
         for (const child of root.children) {
             if (child.classList.contains('sms-panel') || child.id==='hidden-msg-counter' || child.querySelector('#hidden-msg-counter') || !visible(child)) continue;
             const candidates=child.classList.contains('extension_container') ? [...child.children] : [child];
             for (const n of candidates) {
                 if (!visible(n) || !n.matches('div,a,button,span,li,[role="button"]')) continue;
                 const label=labelOf(n);
-                if (/\b\d+\s*\/\s*\d+\b/.test(label) || /pagin|pager/i.test(n.id+' '+n.className)) {pagination=true;continue;}
+                if (/\b\d+\s*\/\s*\d+\b/.test(label) || /pagin|pager/i.test(n.id+' '+n.className)) {pagination=true;pagers.push(n);continue;}
                 if (!label || n.matches('[aria-disabled="true"],:disabled') || n.querySelector('input,select,textarea,form, [role="slider"], [contenteditable="true"]')) continue;
                 const actions=[...n.querySelectorAll('button,a[href],[role="button"]')].filter(visible);
                 if(actions.length>1)continue;
@@ -120,7 +120,7 @@
             const active=[...child.children].filter(visible);
             if(active.length&&active.every(n=>sources.has(n)))collapse.add(child);
         }
-        return {result,pagination,collapse:[...collapse]};
+        return {result,pagination,pagers,collapse:[...collapse]};
     }
     function ordered(list) {
         const rank=new Map(settings.order.map((key,i)=>[key,i]));
@@ -234,6 +234,8 @@
     function moveGroup(g,d){const i=settings.groups.indexOf(g),j=i+d;if(j<0||j>=settings.groups.length)return;[settings.groups[i],settings.groups[j]]=[settings.groups[j],settings.groups[i]];save();setView('edit');}
     function teardown() {
         closeObserver?.disconnect();closeObserver=null;
+        if(menu&&pageHandler)menu.removeEventListener('click',pageHandler,true);
+        pageHandler=null;
         if(menu) menu.classList.remove('sms-organized');
         for(const n of marked)n.classList.remove('sms-managed');marked=[];
         panel?.remove();panel=null;rows=[];menu=null;
@@ -273,6 +275,21 @@
                 (records.some(r=>r.attributeName==='class') && getComputedStyle(root).display==='none'))teardown();
         });
         closeObserver.observe(root,{childList:true,attributes:true,attributeFilter:['style','hidden','class']});
+        if(found.pagers.length){
+            pageHandler=e=>{
+                if(!found.pagers.some(n=>n.contains(e.target)))return;
+                // Restore original rows before the paginator receives the same click.
+                teardown();cancelOpen();const ticket=generation;
+                pendingFrame=requestAnimationFrame(()=>{
+                    pendingFrame=0;
+                    if(ticket!==generation||!settings.enabled||!visible(root))return;
+                    const rebuild=()=>{if(ticket===generation&&settings.enabled&&visible(root)&&!panel){try{openShelf(root);}catch(error){teardown();console.warn('[Sora Magic Shelf] Native menu retained:',error);}}};
+                    const effects=window.jQuery?.(root)?.promise?.('fx');
+                    if(effects)effects.done(rebuild);else rebuild();
+                });
+            };
+            root.addEventListener('click',pageHandler,true);
+        }
     }
     function cancelOpen() {
         generation++;
