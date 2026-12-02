@@ -1,7 +1,6 @@
-/* Native dropdown stays visible; only its children are collapsed on explicit opt-in. */
-#extensionsMenu.sms-organized > :not(.sms-panel) { display:none !important; }
-#extensionsMenu > #sms-entry { display:flex; align-items:center; gap:5px; cursor:pointer; }
-#extensionsMenu > #sms-entry[hidden] { display:none !important; }
+/* Keep the native dropdown visible. If the panel disappears, native rows immediately return. */
+#extensionsMenu.sms-organized:has(> .sms-panel) > :not(.sms-panel) { display:none !important; }
+#extensionsMenu.sms-organized > .sms-panel { display:flex !important; }
 .sms-panel {
     position: relative; box-sizing: border-box; flex: 0 0 auto;
     display: flex; flex-direction: column; min-width: 0; overflow: visible;
