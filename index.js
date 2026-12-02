@@ -11,7 +11,7 @@
     const ICONS = ['fa-folder','fa-book-open','fa-heart','fa-shirt','fa-wrench','fa-star','fa-wand-magic-sparkles','fa-image','fa-clock','fa-gamepad','fa-feather','fa-moon'];
     const OTHER = 'uncategorized';
     let settings, ctx, panel, menu, rows = [], openGroup = '', view = 'home', editingKey = '', editingGroup = '';
-    let closeObserver, settingsToggle, status, entry;
+    let closeObserver, settingsToggle, status, pendingFrame = 0, generation = 0;
     const el = (tag, cls, value) => {
         const n = document.createElement(tag);
         if (cls) n.className = cls;
@@ -93,7 +93,7 @@
     function discover(root) {
         const result=[], used=new Map(); let pagination=false;
         for (const child of root.children) {
-            if (child.id === 'sms-entry' || child.classList.contains('sms-panel') || !visible(child)) continue;
+            if (child.classList.contains('sms-panel') || !visible(child)) continue;
             const candidates=child.classList.contains('extension_container') ? [...child.children] : [child];
             for (const n of candidates) {
                 if (!visible(n) || !n.matches('div,a,button,span,li,[role="button"]')) continue;
@@ -230,33 +230,52 @@
         panel.addEventListener('click',e=>e.stopPropagation());
         render();
         root.append(panel);
+        // Never collapse the native rows before a real, visible replacement exists.
+        if(!visible(panel)){teardown();return;}
         root.classList.add('sms-organized');
-        closeObserver=new MutationObserver(()=>{
-            if(!root.isConnected||root.hidden||getComputedStyle(root).display==='none')teardown();
+        closeObserver=new MutationObserver(records=>{
+            // Fade animation writes opacity; avoid forcing layout on those writes.
+            if(!panel?.isConnected || panel.parentElement!==root || root.hidden ||
+                root.style.display==='none' ||
+                (records.some(r=>r.attributeName==='class') && getComputedStyle(root).display==='none'))teardown();
         });
-        closeObserver.observe(root,{attributes:true,attributeFilter:['style','hidden','class']});
+        closeObserver.observe(root,{childList:true,attributes:true,attributeFilter:['style','hidden','class']});
     }
-    function mountEntry() {
+    function cancelOpen() {
+        generation++;
+        if(pendingFrame)cancelAnimationFrame(pendingFrame);
+        pendingFrame=0;
+    }
+    function onWandClick() {
+        // Capture runs before the native click; never cancel or replay that click.
+        cancelOpen();
+        if(!settings.enabled)return;
         const root=document.getElementById('extensionsMenu');
         if(!root)return;
-        if(entry?.parentElement===root){entry.hidden=!settings.enabled;return;}
-        entry=el('div','sms-entry interactable');entry.id='sms-entry';
-        entry.tabIndex=0;entry.setAttribute('role','button');
-        entry.append(icon('fa-wand-magic-sparkles'),el('span','','Magic Shelf'));
-        entry.hidden=!settings.enabled;
-        const open=e=>{
-            e.stopPropagation();
+        const wasVisible=visible(root);
+        const ticket=generation;
+        const openIfCurrent=()=>{
+            if(ticket!==generation||!settings.enabled||!root.isConnected)return;
+            if(!visible(root)){if(menu===root)teardown();return;}
+            if(panel&&menu===root)return;
             try {openShelf(root);}catch(error){teardown();console.warn('[Sora Magic Shelf] Native menu retained:',error);}
         };
-        entry.addEventListener('click',open);
-        entry.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open(e);}});
-        root.prepend(entry);
+        pendingFrame=requestAnimationFrame(()=>{
+            pendingFrame=0;
+            if(ticket!==generation||!settings.enabled)return;
+            // Normal opening: jQuery fadeIn has already made the native menu visible.
+            if(!wasVisible&&visible(root)){openIfCurrent();return;}
+            // Closing / rapid re-opening: resolve the native FX queue, never guess from opacity.
+            const effects=window.jQuery?.(root)?.promise?.('fx');
+            if(effects)effects.done(openIfCurrent);
+            else if(!wasVisible)openIfCurrent();
+            else if(!visible(root)&&menu===root)teardown();
+        });
     }
     function setEnabled(v) {
         settings.enabled=!!v;save();if(settingsToggle)settingsToggle.checked=settings.enabled;
-        if(!v)teardown();
-        mountEntry();
-        if(status)status.textContent=settings.enabled?'Открой палочку → Magic Shelf.':'Используется оригинальное меню.';
+        if(!v){cancelOpen();teardown();}
+        if(status)status.textContent=settings.enabled?'Папки открываются сразу при нажатии на палочку.':'Используется оригинальное меню.';
     }
     function addSettings() {
         const host=document.getElementById('extensions_settings2')||document.getElementById('extensions_settings');
@@ -264,24 +283,24 @@
         const box=el('div','sms-settings');box.id='sms-settings';
         const title=el('h4','','Sora Magic Shelf');
         const check=checkbox('Организовать меню палочки',settings.enabled,setEnabled);settingsToggle=check.querySelector('input');
-        status=note(settings.enabled?'Открой палочку → Magic Shelf.':'Используется оригинальное меню.');
-        box.append(title,check,status,note('Палочка всегда открывает родное меню. Нажми Magic Shelf для папок и избранного. Оригинальные кнопки не удаляются.'));
+        status=note(settings.enabled?'Папки открываются сразу при нажатии на палочку.':'Используется оригинальное меню.');
+        box.append(title,check,status,note('Избранное и папки открываются сразу в штатном меню палочки. Все / оригинал возвращает обычный список. Оригинальные кнопки не удаляются.'));
         host.append(box);
     }
     function boot() {
         if(!initSettings()){console.warn('[Sora Magic Shelf] ST settings API unavailable; not activated.');return;}
         addSettings();
-        mountEntry();
         const wand=document.getElementById('extensionsMenuButton');
-        if(wand) wand.addEventListener('click',()=>{
-            if(settings.enabled&&!entry?.isConnected)mountEntry();
-        });
-        else if(!entry?.isConnected) {
-            // Late initialization fallback; remove the listener as soon as the menu exists.
+        if(wand)wand.addEventListener('click',onWandClick,true);
+        else {
+            // Late initialization only; remove the global fallback once the wand exists.
             const retry=e=>{
-                if(!(e.target instanceof Element)||!e.target.closest('#extensionsMenuButton'))return;
-                mountEntry();
-                if(entry?.isConnected)document.removeEventListener('click',retry,true);
+                if(!(e.target instanceof Element))return;
+                const button=e.target.closest('#extensionsMenuButton');
+                if(!button)return;
+                document.removeEventListener('click',retry,true);
+                button.addEventListener('click',onWandClick,true);
+                // The direct listener handles this same event on its way to the target.
             };
             document.addEventListener('click',retry,true);
         }
