@@ -1,5 +1,7 @@
 /* Keep the native dropdown visible. If the panel disappears, native rows immediately return. */
-#extensionsMenu.sms-organized:has(> .sms-panel) > :not(.sms-panel) { display:none !important; }
+#extensionsMenu.sms-organized:has(> .sms-panel) .sms-managed { display:none !important; }
+#extensionsMenu.sms-organized > #hidden-msg-counter { order:-2; flex-shrink:0; }
+#extensionsMenu.sms-organized > .sms-panel { order:-1; }
 #extensionsMenu.sms-organized > .sms-panel { display:flex !important; }
 .sms-panel {
     position: relative; box-sizing: border-box; flex: 0 0 auto;
@@ -36,3 +38,13 @@
 .sms-settings { margin:8px 0; padding:7px; border:1px solid var(--SmartThemeBorderColor, #8885); border-radius:6px; }
 .sms-settings h4 { margin:2px 7px; }
 @media (pointer:coarse) { .sms-panel .sms-button { min-height:40px; } .sms-panel .sms-check { min-height:38px; } }
+
+/* Direct, one-step placement controls; no extra horizontal width. */
+.sms-panel .sms-edit-item { padding:5px 4px; border-bottom:1px solid var(--SmartThemeBorderColor,#8885); min-width:0; }
+.sms-panel .sms-edit-item[hidden] { display:none !important; }
+.sms-panel .sms-edit-name { display:flex; align-items:center; gap:5px; min-width:0; }
+.sms-panel .sms-edit-label { flex:1; min-width:0; overflow-wrap:anywhere; font-size:.9em; }
+.sms-panel .sms-edit-name .sms-button { flex:0 0 32px; width:32px; padding:2px; justify-content:center; }
+.sms-panel .sms-edit-item .sms-input { min-height:34px; margin:2px 0; }
+.sms-panel .sms-edit-name > i { flex:0 0 17px; }
+.sms-panel > .sms-scroll > .sms-input { width:calc(100% - 8px); margin:4px; }
