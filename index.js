@@ -272,11 +272,19 @@
         if(!initSettings()){console.warn('[Sora Magic Shelf] ST settings API unavailable; not activated.');return;}
         addSettings();
         mountEntry();
-        // If a theme creates the dropdown later, retry only on a real wand click.
-        document.addEventListener('click',e=>{
-            if(!settings.enabled||!(e.target instanceof Element)||!e.target.closest('#extensionsMenuButton'))return;
-            if(!entry?.isConnected)mountEntry();
-        },true);
+        const wand=document.getElementById('extensionsMenuButton');
+        if(wand) wand.addEventListener('click',()=>{
+            if(settings.enabled&&!entry?.isConnected)mountEntry();
+        });
+        else if(!entry?.isConnected) {
+            // Late initialization fallback; remove the listener as soon as the menu exists.
+            const retry=e=>{
+                if(!(e.target instanceof Element)||!e.target.closest('#extensionsMenuButton'))return;
+                mountEntry();
+                if(entry?.isConnected)document.removeEventListener('click',retry,true);
+            };
+            document.addEventListener('click',retry,true);
+        }
     }
     // ST extensions initialize after application scripts; use DOM ready without polling.
     if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
