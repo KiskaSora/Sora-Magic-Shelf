@@ -11,7 +11,7 @@
     const ICONS = ['fa-folder','fa-book-open','fa-heart','fa-shirt','fa-wrench','fa-star','fa-wand-magic-sparkles','fa-image','fa-clock','fa-gamepad','fa-feather','fa-moon'];
     const OTHER = 'uncategorized';
     let settings, ctx, panel, menu, rows = [], openGroup = '', view = 'home', editingKey = '', editingGroup = '';
-    let wand, closeObserver, pendingOpen, settingsToggle, status;
+    let closeObserver, settingsToggle, status, entry;
     const el = (tag, cls, value) => {
         const n = document.createElement(tag);
         if (cls) n.className = cls;
@@ -93,7 +93,7 @@
     function discover(root) {
         const result=[], used=new Map(); let pagination=false;
         for (const child of root.children) {
-            if (!visible(child)) continue;
+            if (child.id === 'sms-entry' || child.classList.contains('sms-panel') || !visible(child)) continue;
             const candidates=child.classList.contains('extension_container') ? [...child.children] : [child];
             for (const n of candidates) {
                 if (!visible(n) || !n.matches('div,a,button,span,li,[role="button"]')) continue;
@@ -203,101 +203,60 @@
         settings.order=[...keys,...settings.order.filter(k=>!keys.includes(k))].slice(0,1000);save();setView('edit');
     }
     function moveGroup(g,d){const i=settings.groups.indexOf(g),j=i+d;if(j<0||j>=settings.groups.length)return;[settings.groups[i],settings.groups[j]]=[settings.groups[j],settings.groups[i]];save();setView('edit');}
-    function position() {
-        if(!panel||!menu)return;
-        const rect=menu.getBoundingClientRect(), viewport=window.visualViewport;
-        const left=viewport?.offsetLeft??0, top=viewport?.offsetTop??0;
-        const width=viewport?.width??window.innerWidth, height=viewport?.height??window.innerHeight;
-        const gutter=4, availableWidth=width-2*gutter, availableHeight=height-2*gutter;
-        if(rect.width<=0||rect.height<=0||availableWidth<=0||availableHeight<=0){teardown();return;}
-
-        const panelWidth=Math.min(rect.width,availableWidth);
-        const x=Math.max(left+gutter,Math.min(rect.left,left+width-panelWidth-gutter));
-        const opensBelow=menu.dataset.popperPlacement?.startsWith('bottom');
-        const edge=opensBelow?rect.top:rect.bottom;
-        const room=Math.min(60,availableHeight);
-        const min=top+gutter+(opensBelow?0:room);
-        const max=top+height-gutter-(opensBelow?room:0);
-        const anchor=Math.max(min,Math.min(edge,max));
-
-        panel.style.width=`${panelWidth}px`;
-        panel.style.left=`${x}px`;
-        panel.style.top=opensBelow?`${anchor}px`:'auto';
-        panel.style.bottom=opensBelow?'auto':`${window.innerHeight-anchor}px`;
-        panel.style.maxHeight=`${opensBelow?top+height-gutter-anchor:anchor-top-gutter}px`;
-    }
     function teardown() {
         closeObserver?.disconnect();closeObserver=null;
-        document.removeEventListener('keydown',onKey,true);
-        window.removeEventListener('resize',position);window.visualViewport?.removeEventListener('resize',position);window.visualViewport?.removeEventListener('scroll',position);
-        panel?.remove();panel=null;menu?.classList.remove('sms-source-hidden');rows=[];menu=null;
+        if(menu) menu.classList.remove('sms-organized');
+        panel?.remove();panel=null;rows=[];menu=null;
     }
     function activate(row) {
         const target=row.target;teardown();
-        if(!visible(target))return;
-        // Original node remains connected: direct and delegated click handlers both work.
-        target.click();
+        if(visible(target))target.click();
     }
     function openShelf(root) {
-        if(!visible(root))return;
+        if(!settings.enabled||!visible(root))return;
+        if(panel)teardown();
         const found=discover(root);if(!found.result.length)return;
+        // The native dropdown owns opening, closing and Popper positioning.
+        // Keep its exact content width; do not hide or replace the dropdown itself.
+        const width=root.clientWidth;
+        const cs=getComputedStyle(root);
+        const innerWidth=Math.floor(width-parseFloat(cs.paddingLeft||0)-parseFloat(cs.paddingRight||0));
+        if(!Number.isFinite(innerWidth)||innerWidth<40)return;
         menu=root;rows=found.result;view='home';openGroup='';
-        const computed=getComputedStyle(root);
         panel=el('section','sms-panel');panel.setAttribute('aria-label','Sora Magic Shelf');panel.dataset.pagination=String(found.pagination);
-        panel.style.fontFamily=computed.fontFamily;panel.style.fontSize=computed.fontSize;
-        panel.style.backgroundColor=computed.backgroundColor;panel.style.borderColor=computed.borderColor;panel.style.borderRadius=computed.borderRadius;
-        panel.style.backdropFilter=computed.backdropFilter;panel.style.boxShadow=computed.boxShadow;
-        // Controls don't bubble to ST's document-wide close handler.
+        panel.style.width=innerWidth+'px';
+        panel.style.maxWidth='100%';
+        // ST closes the native dropdown on HTML clicks; keep only our controls inside.
         panel.addEventListener('click',e=>e.stopPropagation());
-        render();document.body.append(panel);position();
-        if(!panel)return;
-        root.classList.add('sms-source-hidden');
-        closeObserver=new MutationObserver(records=>{
-            if(root.hidden||root.style.display==='none'||
-                (records.some(record=>record.attributeName==='class')&&getComputedStyle(root).display==='none'))teardown();
-            else if(records.some(record=>record.attributeName==='data-popper-placement'))position();
+        render();
+        root.append(panel);
+        root.classList.add('sms-organized');
+        closeObserver=new MutationObserver(()=>{
+            if(!root.isConnected||root.hidden||getComputedStyle(root).display==='none')teardown();
         });
-        closeObserver.observe(root,{attributes:true,attributeFilter:['style','class','hidden','data-popper-placement']});
-        document.addEventListener('keydown',onKey,true);
-        window.addEventListener('resize',position,{passive:true});window.visualViewport?.addEventListener('resize',position,{passive:true});window.visualViewport?.addEventListener('scroll',position,{passive:true});
+        closeObserver.observe(root,{attributes:true,attributeFilter:['style','hidden','class']});
     }
-    function cancelOpen() {
-        if(pendingOpen?.frame)cancelAnimationFrame(pendingOpen.frame);
-        pendingOpen=null;
-    }
-    function onWandClick() {
-        if(!settings.enabled)return;
-        cancelOpen();
-        if(panel){teardown();return;}
+    function mountEntry() {
         const root=document.getElementById('extensionsMenu');
         if(!root)return;
-        const request=pendingOpen={frame:0};
-        const afterEffects=()=>{
-            if(pendingOpen!==request)return;
-            request.frame=requestAnimationFrame(()=>{
-                pendingOpen=null;
-                try {openShelf(root);}
-                catch(error) {
-                    teardown();
-                    console.warn('[Sora Magic Shelf] Using the native menu:',error);
-                }
-            });
+        if(entry?.parentElement===root){entry.hidden=!settings.enabled;return;}
+        entry=el('div','sms-entry interactable');entry.id='sms-entry';
+        entry.tabIndex=0;entry.setAttribute('role','button');
+        entry.append(icon('fa-wand-magic-sparkles'),el('span','','Magic Shelf'));
+        entry.hidden=!settings.enabled;
+        const open=e=>{
+            e.stopPropagation();
+            try {openShelf(root);}catch(error){teardown();console.warn('[Sora Magic Shelf] Native menu retained:',error);}
         };
-        // ST queues fadeIn/fadeOut before our listener. Also support synchronous menus.
-        const effects=window.jQuery?.(root)?.promise?.('fx');
-        if(effects)effects.done(afterEffects);
-        else afterEffects();
-    }
-    function onKey(e) {
-        if(e.key==='Escape'){
-            e.preventDefault();
-            wand.click();
-        }
+        entry.addEventListener('click',open);
+        entry.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();open(e);}});
+        root.prepend(entry);
     }
     function setEnabled(v) {
         settings.enabled=!!v;save();if(settingsToggle)settingsToggle.checked=settings.enabled;
-        if(status)status.textContent=settings.enabled?'Органайзер включён. Открой палочку.':'Используется оригинальное меню.';
-        if(!v){cancelOpen();teardown();}
+        if(!v)teardown();
+        mountEntry();
+        if(status)status.textContent=settings.enabled?'Открой палочку → Magic Shelf.':'Используется оригинальное меню.';
     }
     function addSettings() {
         const host=document.getElementById('extensions_settings2')||document.getElementById('extensions_settings');
@@ -305,15 +264,19 @@
         const box=el('div','sms-settings');box.id='sms-settings';
         const title=el('h4','','Sora Magic Shelf');
         const check=checkbox('Организовать меню палочки',settings.enabled,setEnabled);settingsToggle=check.querySelector('input');
-        status=note(settings.enabled?'Органайзер включён. Открой палочку.':'Используется оригинальное меню.');
-        box.append(title,check,status,note('Папки, избранное и скрытие настраиваются через шестерёнку в палочке. Оригинальные кнопки не удаляются.'));
+        status=note(settings.enabled?'Открой палочку → Magic Shelf.':'Используется оригинальное меню.');
+        box.append(title,check,status,note('Палочка всегда открывает родное меню. Нажми Magic Shelf для папок и избранного. Оригинальные кнопки не удаляются.'));
         host.append(box);
     }
     function boot() {
         if(!initSettings()){console.warn('[Sora Magic Shelf] ST settings API unavailable; not activated.');return;}
         addSettings();
-        wand=document.getElementById('extensionsMenuButton');
-        wand?.addEventListener('click',onWandClick);
+        mountEntry();
+        // If a theme creates the dropdown later, retry only on a real wand click.
+        document.addEventListener('click',e=>{
+            if(!settings.enabled||!(e.target instanceof Element)||!e.target.closest('#extensionsMenuButton'))return;
+            if(!entry?.isConnected)mountEntry();
+        },true);
     }
     // ST extensions initialize after application scripts; use DOM ready without polling.
     if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
