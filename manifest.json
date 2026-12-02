@@ -1,0 +1,12 @@
+{
+  "display_name": "Sora Magic Shelf",
+  "loading_order": 999,
+  "requires": [],
+  "optional": [],
+  "dependencies": [],
+  "js": "index.js",
+  "css": "style.css",
+  "author": "KiskaSora",
+  "version": "0.1.0",
+  "auto_update": false
+}

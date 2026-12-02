@@ -1,0 +1,37 @@
+/* Only the native menu's visibility is changed. Its layout and DOM remain intact. */
+#extensionsMenu.sms-source-hidden { visibility: hidden !important; }
+.sms-panel {
+    position: fixed; z-index: 30001; box-sizing: border-box;
+    display: flex; flex-direction: column; min-width: 0; overflow: hidden;
+    border: 1px solid var(--SmartThemeBorderColor, currentColor);
+    background: var(--SmartThemeBlurTintColor, #303030); color: var(--SmartThemeBodyColor, #ddd);
+    padding: 3px; border-radius: 10px; text-align: left;
+}
+.sms-panel *, .sms-settings * { box-sizing: border-box; }
+.sms-panel .sms-scroll { min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; }
+.sms-panel .sms-bar { display:flex; align-items:center; gap:7px; padding: 3px 4px; border-bottom:1px solid var(--SmartThemeBorderColor, currentColor); flex-shrink:0; }
+.sms-panel .sms-title { min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.95em; }
+.sms-panel .sms-button { appearance:none; border:0; background:none; color:inherit; font:inherit; text-align:left; display:flex; align-items:center; gap:8px; width:100%; min-width:0; min-height:35px; padding:5px 7px; margin:0; border-radius:5px; cursor:pointer; touch-action:manipulation; }
+.sms-panel .sms-bar .sms-button { width:auto; flex:none; padding:4px 7px; }
+.sms-panel .sms-button:hover, .sms-panel .sms-button:focus-visible { background:var(--grey5020a, #8883); outline:0; }
+.sms-panel .sms-button:focus-visible { outline:1px solid currentColor; outline-offset:-1px; }
+.sms-panel .sms-button i, .sms-panel .sms-bar>i { flex:0 0 17px; width:17px; text-align:center; font-size: .95em; opacity:.85; }
+.sms-panel .sms-text { min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.sms-panel .sms-category { font-weight:600; }
+.sms-panel .sms-count, .sms-panel .sms-chevron { color:var(--SmartThemeEmColor, currentColor); font-weight:400; font-size:.8em; }
+.sms-panel .sms-chevron { flex-basis:10px!important; width:10px!important; }
+.sms-panel .sms-group { margin-left:8px; border-left:1px solid var(--SmartThemeBorderColor, #8885); padding-left:3px; }
+.sms-panel .sms-heading { padding:7px 7px 3px; font-size:.75em; font-weight:600; color:var(--SmartThemeEmColor, currentColor); text-transform:uppercase; letter-spacing:.04em; }
+.sms-panel .sms-native { border-top:1px solid var(--SmartThemeBorderColor, #8885); border-radius:0; margin-top:3px; }
+.sms-note { color:var(--SmartThemeEmColor, currentColor); font-size:.78em; padding:4px 7px; overflow-wrap:anywhere; }
+.sms-panel .sms-field { display:flex; flex-direction:column; gap:3px; margin:5px 7px; }
+.sms-panel .sms-field .sms-note { padding:0; }
+.sms-panel .sms-input { width:100%; min-width:0; max-width:100%; border:1px solid var(--SmartThemeBorderColor, #8887); border-radius:4px; background:var(--SmartThemeChatTintColor, #333); color:var(--SmartThemeBodyColor, #ddd); font:inherit; padding:5px; }
+.sms-check { display:flex; align-items:center; gap:6px; padding:5px 7px; font:inherit; cursor:pointer; }
+.sms-check input { flex:none; margin:0; }
+.sms-check span { min-width:0; overflow-wrap:anywhere; }
+.sms-panel .sms-line { display:flex; gap:2px; }
+.sms-panel .sms-line .sms-button { flex:1; }
+.sms-settings { margin:8px 0; padding:7px; border:1px solid var(--SmartThemeBorderColor, #8885); border-radius:6px; }
+.sms-settings h4 { margin:2px 7px; }
+@media (pointer:coarse) { .sms-panel .sms-button { min-height:40px; } .sms-panel .sms-check { min-height:38px; } }
