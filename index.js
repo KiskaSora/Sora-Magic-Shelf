@@ -11,7 +11,7 @@
     const ICONS = ['fa-folder','fa-book-open','fa-heart','fa-shirt','fa-wrench','fa-star','fa-wand-magic-sparkles','fa-image','fa-clock','fa-gamepad','fa-feather','fa-moon'];
     const OTHER = 'uncategorized';
     let settings, ctx, panel, menu, rows = [], openGroup = '', view = 'home', editingKey = '', editingGroup = '';
-    let closeObserver, settingsToggle, status, pendingFrame = 0, generation = 0;
+    let closeObserver, settingsToggle, status, pendingFrame = 0, generation = 0, marked = [], editQuery = '';
     const el = (tag, cls, value) => {
         const n = document.createElement(tag);
         if (cls) n.className = cls;
@@ -93,23 +93,34 @@
     function discover(root) {
         const result=[], used=new Map(); let pagination=false;
         for (const child of root.children) {
-            if (child.classList.contains('sms-panel') || !visible(child)) continue;
+            if (child.classList.contains('sms-panel') || child.id==='hidden-msg-counter' || child.querySelector('#hidden-msg-counter') || !visible(child)) continue;
             const candidates=child.classList.contains('extension_container') ? [...child.children] : [child];
             for (const n of candidates) {
                 if (!visible(n) || !n.matches('div,a,button,span,li,[role="button"]')) continue;
                 const label=labelOf(n);
                 if (/\b\d+\s*\/\s*\d+\b/.test(label) || /pagin|pager/i.test(n.id+' '+n.className)) {pagination=true;continue;}
-                if (!label || n.matches('[aria-disabled="true"],:disabled') || n.querySelector('input,select,textarea,form,button,a[href], [role="slider"], [contenteditable="true"]')) continue;
+                if (!label || n.matches('[aria-disabled="true"],:disabled') || n.querySelector('input,select,textarea,form, [role="slider"], [contenteditable="true"]')) continue;
+                const actions=[...n.querySelectorAll('button,a[href],[role="button"]')].filter(visible);
+                if(actions.length>1)continue;
+                const target=actions[0]||n;
+                if(target.matches('[aria-disabled="true"],:disabled'))continue;
                 const base=n.id ? `id:${n.id}` : child.id ? `container:${child.id}:${label}` : `label:${label}`;
                 const count=used.get(base)||0;used.set(base,count+1);
                 const key=count?`${base}#${count}`:base;
                 const glyph=n.querySelector('i');
                 // Only retain Font Awesome icon tokens, not arbitrary extension CSS classes.
                 const classes=glyph ? [...glyph.classList].filter(x=>/^fa(?:s|r|b|-[-\w]+)?$/.test(x)) : [];
-                result.push({key,label,target:n,classes:classes.length?classes:['fa-solid','fa-puzzle-piece']});
+                result.push({key,label,target,source:n,classes:classes.length?classes:['fa-solid','fa-puzzle-piece']});
             }
         }
-        return {result,pagination};
+        const sources=new Set(result.map(r=>r.source));
+        const collapse=new Set(sources);
+        for(const child of root.children){
+            if(!child.classList.contains('extension_container')||child.querySelector('#hidden-msg-counter'))continue;
+            const active=[...child.children].filter(visible);
+            if(active.length&&active.every(n=>sources.has(n)))collapse.add(child);
+        }
+        return {result,pagination,collapse:[...collapse]};
     }
     function ordered(list) {
         const rank=new Map(settings.order.map((key,i)=>[key,i]));
@@ -123,6 +134,8 @@
     function checkbox(name,value,fn) {const label=el('label','sms-check');const n=el('input');n.type='checkbox';n.checked=value;n.addEventListener('change',()=>fn(n.checked));label.append(n,el('span','',name));return label;}
     function line(...children) {const n=el('div','sms-line');n.append(...children);return n;}
     function setView(next) { view=next;render(); }
+    function placement(row) {const p=pref(row);return p.hidden?'hidden':p.favorite?'top':p.group;}
+    function changePlacement(row,value) {const p=pref(row);updatePref(row,{hidden:value==='hidden',favorite:value==='top',group:value==='hidden'||value==='top'?p.group:value});}
     function rowButton(row) {
         const p=pref(row), b=button(p.alias||row.label,()=>activate(row),{cls:'sms-action'});
         const glyph=el('i',row.classes.join(' '));glyph.setAttribute('aria-hidden','true');b.prepend(glyph);b.title=p.alias ? `${p.alias} · ${row.label}` : row.label;return b;
@@ -139,9 +152,10 @@
         const scroll=panel.querySelector('.sms-scroll')?.scrollTop||0;
         panel.replaceChildren();
         const bar=el('div','sms-bar');
-        if(view==='home') bar.append(icon('fa-wand-magic-sparkles'),el('strong','sms-title','Magic Shelf'),button('',()=>setView('edit'),{icon:'fa-gear',title:'Настройки меню'}));
-        else bar.append(button('',()=>setView(view==='edit'?'home':'edit'),{icon:'fa-arrow-left',title:'Назад'}),el('strong','sms-title',view==='edit'?'Настройки':view==='item'?'Инструмент':'Папка'));
-        panel.append(bar);
+        if(view!=='home') {
+            bar.append(button('',()=>setView(view==='edit'?'home':'edit'),{icon:'fa-arrow-left',title:'Назад'}),el('strong','sms-title',view==='edit'?'Настройка меню':view==='item'?'Инструмент':'Папка'));
+            panel.append(bar);
+        }
         const body=el('div','sms-scroll'); panel.append(body);
         if(view==='home') {
             const favorites=[], byGroup=new Map();
@@ -156,17 +170,32 @@
             const groups=[...settings.groups,{id:OTHER,name:'Без категории',icon:'fa-folder-open'}];
             for(const g of groups)category(body,g,byGroup.get(g.id)||[]);
             if(!favorites.length&&!byGroup.size)body.append(note('Нет доступных пунктов. Скрытые можно вернуть в настройках.'));
-            body.append(button('Все / оригинал',teardown,{icon:'fa-list',cls:'sms-native'}));
-            if(panel.dataset.pagination==='true')body.append(note('Текущая страница. Другие — в оригинальном меню.'));
+            body.append(button('Настроить меню',()=>{editQuery='';setView('edit');},{icon:'fa-gear',cls:'sms-native'}));
         } else if(view==='edit') {
-            body.append(checkbox('Включить Magic Shelf',settings.enabled,v=>{setEnabled(v);}),heading('Папки'));
-            for(const g of settings.groups)body.append(button(g.name,()=>{editingGroup=g.id;setView('group');},{icon:g.icon,cls:'sms-category'}));
-            body.append(button('Новая папка',()=>{editingGroup='';setView('group');},{icon:'fa-plus'}),heading('Инструменты'));
-            for(const r of ordered(rows)) {
-                const p=pref(r);
-                const b=button(p.alias||r.label,()=>{editingKey=r.key;setView('item');},{icon:p.hidden?'fa-eye-slash':p.favorite?'fa-star':'fa-sliders'});body.append(b);
+            body.append(note('Выбери, где показывать каждый инструмент. Изменения сохраняются сразу.'));
+            const search=textInput(editQuery,'Найти инструмент…',100);search.type='search';search.setAttribute('aria-label','Найти инструмент');
+            body.append(search,heading('Инструменты'));
+            const list=el('div','sms-edit-list');body.append(list);
+            const entries=[];
+            const places=[['top','Сразу в меню'],...settings.groups.map(g=>[g.id,g.name]),[OTHER,'Без категории'],['hidden','Скрыть']];
+            for(const r of ordered(rows)){
+                const p=pref(r), item=el('div','sms-edit-item');
+                const name=el('div','sms-edit-name');
+                const glyph=el('i',r.classes.join(' '));glyph.setAttribute('aria-hidden','true');
+                name.append(glyph,el('span','sms-edit-label',p.alias||r.label),
+                    button('',()=>{editingKey=r.key;setView('item');},{icon:'fa-ellipsis',title:'Переименовать или изменить порядок'}));
+                const place=selectOf(places,placement(r));place.setAttribute('aria-label','Где показывать: '+r.label);
+                place.addEventListener('change',()=>changePlacement(r,place.value));
+                item.append(name,place);list.append(item);entries.push({item,text:(r.label+' '+p.alias).toLowerCase()});
             }
-            body.append(note('Здесь доступны пункты открытой страницы, в том числе скрытые самим Magic Shelf.'),button('Оригинальное меню',teardown,{icon:'fa-list'}));
+            const applySearch=()=>{editQuery=search.value;const q=editQuery.trim().toLowerCase();for(const e of entries)e.item.hidden=!e.text.includes(q);};
+            search.addEventListener('input',applySearch);applySearch();
+            body.append(heading('Папки'));
+            for(const g of settings.groups)body.append(button(g.name,()=>{editingGroup=g.id;setView('group');},{icon:g.icon,cls:'sms-category'}));
+            body.append(button('Создать папку',()=>{editingGroup='';setView('group');},{icon:'fa-plus'}),
+                heading('Дополнительно'),button('Обычное меню (на этот раз)',teardown,{icon:'fa-list'}),
+                checkbox('Организовать меню палочки',settings.enabled,setEnabled));
+            if(panel.dataset.pagination==='true')body.append(note('Настройки относятся к текущей странице. Другие страницы переключаются штатной навигацией.'));
         } else if(view==='item') {
             const r=rows.find(x=>x.key===editingKey);
             if(!r){setView('edit');return;}
@@ -206,6 +235,7 @@
     function teardown() {
         closeObserver?.disconnect();closeObserver=null;
         if(menu) menu.classList.remove('sms-organized');
+        for(const n of marked)n.classList.remove('sms-managed');marked=[];
         panel?.remove();panel=null;rows=[];menu=null;
     }
     function activate(row) {
@@ -222,16 +252,19 @@
         const cs=getComputedStyle(root);
         const innerWidth=Math.floor(width-parseFloat(cs.paddingLeft||0)-parseFloat(cs.paddingRight||0));
         if(!Number.isFinite(innerWidth)||innerWidth<40)return;
-        menu=root;rows=found.result;view='home';openGroup='';
+        menu=root;rows=found.result;view='home';openGroup='';editQuery='';
         panel=el('section','sms-panel');panel.setAttribute('aria-label','Sora Magic Shelf');panel.dataset.pagination=String(found.pagination);
         panel.style.width=innerWidth+'px';
         panel.style.maxWidth='100%';
         // ST closes the native dropdown on HTML clicks; keep only our controls inside.
         panel.addEventListener('click',e=>e.stopPropagation());
         render();
-        root.append(panel);
+        const counter=[...root.children].find(n=>n.id==='hidden-msg-counter'||n.querySelector('#hidden-msg-counter'));
+        if(counter)counter.after(panel);else root.prepend(panel);
         // Never collapse the native rows before a real, visible replacement exists.
         if(!visible(panel)){teardown();return;}
+        marked=found.collapse;
+        for(const n of marked)n.classList.add('sms-managed');
         root.classList.add('sms-organized');
         closeObserver=new MutationObserver(records=>{
             // Fade animation writes opacity; avoid forcing layout on those writes.
@@ -284,7 +317,7 @@
         const title=el('h4','','Sora Magic Shelf');
         const check=checkbox('Организовать меню палочки',settings.enabled,setEnabled);settingsToggle=check.querySelector('input');
         status=note(settings.enabled?'Папки открываются сразу при нажатии на палочку.':'Используется оригинальное меню.');
-        box.append(title,check,status,note('Избранное и папки открываются сразу в штатном меню палочки. Все / оригинал возвращает обычный список. Оригинальные кнопки не удаляются.'));
+        box.append(title,check,status,note('Избранное и папки открываются сразу в штатном меню. В «Настроить меню» выбери место каждого инструмента. Обычное меню доступно в дополнительных настройках.'));
         host.append(box);
     }
     function boot() {
