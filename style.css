@@ -1,14 +1,16 @@
-/* Only the native menu's visibility is changed. Its layout and DOM remain intact. */
-#extensionsMenu.sms-source-hidden { visibility: hidden !important; }
+/* Native dropdown stays visible; only its children are collapsed on explicit opt-in. */
+#extensionsMenu.sms-organized > :not(.sms-panel) { display:none !important; }
+#extensionsMenu > #sms-entry { display:flex; align-items:center; gap:5px; cursor:pointer; }
+#extensionsMenu > #sms-entry[hidden] { display:none !important; }
 .sms-panel {
-    position: fixed; z-index: 30001; box-sizing: border-box;
-    display: flex; flex-direction: column; min-width: 0; overflow: hidden;
-    border: 1px solid var(--SmartThemeBorderColor, currentColor);
-    background: var(--SmartThemeBlurTintColor, #303030); color: var(--SmartThemeBodyColor, #ddd);
-    padding: 3px; border-radius: 10px; text-align: left;
+    position: relative; box-sizing: border-box; flex: 0 0 auto;
+    display: flex; flex-direction: column; min-width: 0; overflow: visible;
+    border: 0;
+    background: transparent; color: var(--SmartThemeBodyColor, #ddd);
+    padding: 0; text-align: left;
 }
 .sms-panel *, .sms-settings * { box-sizing: border-box; }
-.sms-panel .sms-scroll { min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; }
+.sms-panel .sms-scroll { min-height: 0; overflow: visible; }
 .sms-panel .sms-bar { display:flex; align-items:center; gap:7px; padding: 3px 4px; border-bottom:1px solid var(--SmartThemeBorderColor, currentColor); flex-shrink:0; }
 .sms-panel .sms-title { min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:.95em; }
 .sms-panel .sms-button { appearance:none; border:0; background:none; color:inherit; font:inherit; text-align:left; display:flex; align-items:center; gap:8px; width:100%; min-width:0; min-height:35px; padding:5px 7px; margin:0; border-radius:5px; cursor:pointer; touch-action:manipulation; }
