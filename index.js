@@ -1,4 +1,4 @@
-// Sora Magic Shelf 0.1.0 — no dependencies or generation hooks.
+// Sora Magic Shelf
 (() => {
     'use strict';
     const KEY = 'sora_magic_shelf';
@@ -10,8 +10,8 @@
     ];
     const ICONS = ['fa-folder','fa-book-open','fa-heart','fa-shirt','fa-wrench','fa-star','fa-wand-magic-sparkles','fa-image','fa-clock','fa-gamepad','fa-feather','fa-moon'];
     const OTHER = 'uncategorized';
-    let settings, ctx, panel, menu, rows = [], openGroup = '', view = 'home', editingKey = '', editingGroup = '', nativeMode = false;
-    let closeObserver, frame = 0, armed = false, settingsToggle, status, destroyed = false;
+    let settings, ctx, panel, menu, rows = [], openGroup = '', view = 'home', editingKey = '', editingGroup = '';
+    let wand, closeObserver, pendingOpen, settingsToggle, status;
     const el = (tag, cls, value) => {
         const n = document.createElement(tag);
         if (cls) n.className = cls;
@@ -83,15 +83,15 @@
         return { group:settings.groups.some(g=>g.id===group)?group:OTHER, favorite:/^love score$|^телефон$|^phone$|^гардероб$|^wardrobe$/i.test(row.label), hidden:false, alias:'' };
     }
     function pref(row) {
-        const d=defaultPref(row), raw=Object.hasOwn(settings.items,row.key)?settings.items[row.key]:null;
-        if (!isObject(raw)) return d;
+        const raw=Object.prototype.hasOwnProperty.call(settings.items,row.key)?settings.items[row.key]:null;
+        if (!isObject(raw)) return defaultPref(row);
         return {group:settings.groups.some(g=>g.id===raw.group)?raw.group:OTHER, favorite:raw.favorite===true, hidden:raw.hidden===true, alias:clean(raw.alias,60)};
     }
     function updatePref(row, delta) {
         settings.items[row.key]={...pref(row),...delta}; save();
     }
     function discover(root) {
-        const result=[], used=new Map(); let pagination=false, complex=0;
+        const result=[], used=new Map(); let pagination=false;
         for (const child of root.children) {
             if (!visible(child)) continue;
             const candidates=child.classList.contains('extension_container') ? [...child.children] : [child];
@@ -99,7 +99,7 @@
                 if (!visible(n) || !n.matches('div,a,button,span,li,[role="button"]')) continue;
                 const label=labelOf(n);
                 if (/\b\d+\s*\/\s*\d+\b/.test(label) || /pagin|pager/i.test(n.id+' '+n.className)) {pagination=true;continue;}
-                if (!label || n.matches('[aria-disabled="true"],:disabled') || n.querySelector('input,select,textarea,form,button,a[href], [role="slider"], [contenteditable="true"]')) { complex++;continue; }
+                if (!label || n.matches('[aria-disabled="true"],:disabled') || n.querySelector('input,select,textarea,form,button,a[href], [role="slider"], [contenteditable="true"]')) continue;
                 const base=n.id ? `id:${n.id}` : child.id ? `container:${child.id}:${label}` : `label:${label}`;
                 const count=used.get(base)||0;used.set(base,count+1);
                 const key=count?`${base}#${count}`:base;
@@ -109,13 +109,12 @@
                 result.push({key,label,target:n,classes:classes.length?classes:['fa-solid','fa-puzzle-piece']});
             }
         }
-        return {result,pagination,complex};
+        return {result,pagination};
     }
     function ordered(list) {
         const rank=new Map(settings.order.map((key,i)=>[key,i]));
         return [...list].sort((a,b)=>(rank.get(a.key)??Infinity)-(rank.get(b.key)??Infinity));
     }
-    function groupName(id) { return settings.groups.find(g=>g.id===id)?.name || 'Без категории'; }
     function note(value) { return el('div','sms-note',value); }
     function heading(value) { return el('div','sms-heading',value); }
     function formLabel(name, control) { const wrap=el('label','sms-field');wrap.append(el('span','sms-note',name),control);return wrap; }
@@ -145,13 +144,19 @@
         panel.append(bar);
         const body=el('div','sms-scroll'); panel.append(body);
         if(view==='home') {
-            const show=ordered(rows.filter(r=>!pref(r).hidden));
-            const favorites=show.filter(r=>pref(r).favorite);
+            const favorites=[], byGroup=new Map();
+            for(const row of ordered(rows)) {
+                const preference=pref(row);
+                if(preference.hidden)continue;
+                if(preference.favorite){favorites.push(row);continue;}
+                if(!byGroup.has(preference.group))byGroup.set(preference.group,[]);
+                byGroup.get(preference.group).push(row);
+            }
             if(favorites.length){body.append(heading('Избранное'));favorites.forEach(r=>body.append(rowButton(r)));}
             const groups=[...settings.groups,{id:OTHER,name:'Без категории',icon:'fa-folder-open'}];
-            for(const g of groups)category(body,g,show.filter(r=>!pref(r).favorite&&pref(r).group===g.id));
-            if(!show.length)body.append(note('Нет доступных пунктов. Скрытые можно вернуть в настройках.'));
-            body.append(button('Все / оригинал',()=>showNative(),{icon:'fa-list',cls:'sms-native'}));
+            for(const g of groups)category(body,g,byGroup.get(g.id)||[]);
+            if(!favorites.length&&!byGroup.size)body.append(note('Нет доступных пунктов. Скрытые можно вернуть в настройках.'));
+            body.append(button('Все / оригинал',teardown,{icon:'fa-list',cls:'sms-native'}));
             if(panel.dataset.pagination==='true')body.append(note('Текущая страница. Другие — в оригинальном меню.'));
         } else if(view==='edit') {
             body.append(checkbox('Включить Magic Shelf',settings.enabled,v=>{setEnabled(v);}),heading('Папки'));
@@ -161,7 +166,7 @@
                 const p=pref(r);
                 const b=button(p.alias||r.label,()=>{editingKey=r.key;setView('item');},{icon:p.hidden?'fa-eye-slash':p.favorite?'fa-star':'fa-sliders'});body.append(b);
             }
-            body.append(note('Здесь доступны пункты открытой страницы, в том числе скрытые самим Magic Shelf.'),button('Оригинальное меню',()=>showNative(),{icon:'fa-list'}));
+            body.append(note('Здесь доступны пункты открытой страницы, в том числе скрытые самим Magic Shelf.'),button('Оригинальное меню',teardown,{icon:'fa-list'}));
         } else if(view==='item') {
             const r=rows.find(x=>x.key===editingKey);
             if(!r){setView('edit');return;}
@@ -200,27 +205,41 @@
     function moveGroup(g,d){const i=settings.groups.indexOf(g),j=i+d;if(j<0||j>=settings.groups.length)return;[settings.groups[i],settings.groups[j]]=[settings.groups[j],settings.groups[i]];save();setView('edit');}
     function position() {
         if(!panel||!menu)return;
-        const r=menu.getBoundingClientRect(), vv=window.visualViewport;
-        const left=vv?.offsetLeft||0, top=vv?.offsetTop||0, width=vv?.width||window.innerWidth, height=vv?.height||window.innerHeight;
-        const w=Math.min(r.width,width-8), x=Math.max(left+4,Math.min(r.left,left+width-w-4));
-        const bottom=Math.min(r.bottom,top+height-4);
-        panel.style.width=`${w}px`;panel.style.left=`${x}px`;panel.style.bottom=`${Math.max(4,window.innerHeight-bottom)}px`;panel.style.maxHeight=`${Math.max(60,bottom-top-8)}px`;
+        const rect=menu.getBoundingClientRect(), viewport=window.visualViewport;
+        const left=viewport?.offsetLeft??0, top=viewport?.offsetTop??0;
+        const width=viewport?.width??window.innerWidth, height=viewport?.height??window.innerHeight;
+        const gutter=4, availableWidth=width-2*gutter, availableHeight=height-2*gutter;
+        if(rect.width<=0||rect.height<=0||availableWidth<=0||availableHeight<=0){teardown();return;}
+
+        const panelWidth=Math.min(rect.width,availableWidth);
+        const x=Math.max(left+gutter,Math.min(rect.left,left+width-panelWidth-gutter));
+        const opensBelow=menu.dataset.popperPlacement?.startsWith('bottom');
+        const edge=opensBelow?rect.top:rect.bottom;
+        const room=Math.min(60,availableHeight);
+        const min=top+gutter+(opensBelow?0:room);
+        const max=top+height-gutter-(opensBelow?room:0);
+        const anchor=Math.max(min,Math.min(edge,max));
+
+        panel.style.width=`${panelWidth}px`;
+        panel.style.left=`${x}px`;
+        panel.style.top=opensBelow?`${anchor}px`:'auto';
+        panel.style.bottom=opensBelow?'auto':`${window.innerHeight-anchor}px`;
+        panel.style.maxHeight=`${opensBelow?top+height-gutter-anchor:anchor-top-gutter}px`;
     }
     function teardown() {
         closeObserver?.disconnect();closeObserver=null;
+        document.removeEventListener('keydown',onKey,true);
         window.removeEventListener('resize',position);window.visualViewport?.removeEventListener('resize',position);window.visualViewport?.removeEventListener('scroll',position);
         panel?.remove();panel=null;menu?.classList.remove('sms-source-hidden');rows=[];menu=null;
     }
-    function showNative(){nativeMode=true;teardown();}
     function activate(row) {
-        const target=row.target;showNative();
-        if(!target.isConnected||!visible(target))return;
+        const target=row.target;teardown();
+        if(!visible(target))return;
         // Original node remains connected: direct and delegated click handlers both work.
         target.click();
     }
-    function openShelf() {
-        if(destroyed||!settings.enabled||nativeMode||panel)return;
-        const root=document.getElementById('extensionsMenu');if(!root||!visible(root))return;
+    function openShelf(root) {
+        if(!visible(root))return;
         const found=discover(root);if(!found.result.length)return;
         menu=root;rows=found.result;view='home';openGroup='';
         const computed=getComputedStyle(root);
@@ -230,28 +249,55 @@
         panel.style.backdropFilter=computed.backdropFilter;panel.style.boxShadow=computed.boxShadow;
         // Controls don't bubble to ST's document-wide close handler.
         panel.addEventListener('click',e=>e.stopPropagation());
-        document.body.append(panel);position();render();root.classList.add('sms-source-hidden');
-        closeObserver=new MutationObserver(()=>{if(!root.isConnected||root.style.display==='none'||getComputedStyle(root).display==='none'){teardown();nativeMode=false;armed=false;}});
-        closeObserver.observe(root,{attributes:true,attributeFilter:['style','class']});
+        render();document.body.append(panel);position();
+        if(!panel)return;
+        root.classList.add('sms-source-hidden');
+        closeObserver=new MutationObserver(records=>{
+            if(root.hidden||root.style.display==='none'||
+                (records.some(record=>record.attributeName==='class')&&getComputedStyle(root).display==='none'))teardown();
+            else if(records.some(record=>record.attributeName==='data-popper-placement'))position();
+        });
+        closeObserver.observe(root,{attributes:true,attributeFilter:['style','class','hidden','data-popper-placement']});
+        document.addEventListener('keydown',onKey,true);
         window.addEventListener('resize',position,{passive:true});window.visualViewport?.addEventListener('resize',position,{passive:true});window.visualViewport?.addEventListener('scroll',position,{passive:true});
     }
-    function onClick(e) {
-        if(destroyed||!settings.enabled||!(e.target instanceof Element))return;
-        if(e.target.closest('#extensionsMenuButton')) {
-            if(frame){cancelAnimationFrame(frame);frame=0;}
-            if(panel){teardown();armed=false;nativeMode=false;return;}
-            const root=document.getElementById('extensionsMenu');
-            if(root&&visible(root)){armed=false;nativeMode=false;return;}
-            nativeMode=false;armed=true;
-            frame=requestAnimationFrame(()=>{frame=0;if(armed)openShelf();});return;
-        }
-        if(panel&&!panel.contains(e.target)){teardown();armed=false;nativeMode=false;}
+    function cancelOpen() {
+        if(pendingOpen?.frame)cancelAnimationFrame(pendingOpen.frame);
+        pendingOpen=null;
     }
-    function onKey(e){if(e.key==='Escape'&&panel){e.preventDefault();teardown();nativeMode=false;armed=false;document.getElementById('extensionsMenuButton')?.click();}}
+    function onWandClick() {
+        if(!settings.enabled)return;
+        cancelOpen();
+        if(panel){teardown();return;}
+        const root=document.getElementById('extensionsMenu');
+        if(!root)return;
+        const request=pendingOpen={frame:0};
+        const afterEffects=()=>{
+            if(pendingOpen!==request)return;
+            request.frame=requestAnimationFrame(()=>{
+                pendingOpen=null;
+                try {openShelf(root);}
+                catch(error) {
+                    teardown();
+                    console.warn('[Sora Magic Shelf] Using the native menu:',error);
+                }
+            });
+        };
+        // ST queues fadeIn/fadeOut before our listener. Also support synchronous menus.
+        const effects=window.jQuery?.(root)?.promise?.('fx');
+        if(effects)effects.done(afterEffects);
+        else afterEffects();
+    }
+    function onKey(e) {
+        if(e.key==='Escape'){
+            e.preventDefault();
+            wand.click();
+        }
+    }
     function setEnabled(v) {
         settings.enabled=!!v;save();if(settingsToggle)settingsToggle.checked=settings.enabled;
         if(status)status.textContent=settings.enabled?'Органайзер включён. Открой палочку.':'Используется оригинальное меню.';
-        if(!v){armed=false;if(frame){cancelAnimationFrame(frame);frame=0;}showNative();}else nativeMode=false;
+        if(!v){cancelOpen();teardown();}
     }
     function addSettings() {
         const host=document.getElementById('extensions_settings2')||document.getElementById('extensions_settings');
@@ -265,8 +311,9 @@
     }
     function boot() {
         if(!initSettings()){console.warn('[Sora Magic Shelf] ST settings API unavailable; not activated.');return;}
-        addSettings();document.addEventListener('click',onClick,true);document.addEventListener('keydown',onKey,true);
-        console.info('[Sora Magic Shelf] 0.1.0 loaded');
+        addSettings();
+        wand=document.getElementById('extensionsMenuButton');
+        wand?.addEventListener('click',onWandClick);
     }
     // ST extensions initialize after application scripts; use DOM ready without polling.
     if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot,{once:true});else boot();
